@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Advanced Chemical Simulation: Elephant Toothpaste</title>
+    <style>
+        :root {
+            --bg: #05070a;
+            --glass: rgba(255, 255, 255, 0.1);
+            --accent: #00d2ff;
+            --kmno4: #a855f7;
+            --foam: #ff2d75;
+        }
+
+        body, html {
+            margin: 0; padding: 0;
+            background: var(--bg);
+            color: white;
+            font-family: 'Segoe UI', sans-serif;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        /* Không gian 3D giả lập */
+        .scene {
+            perspective: 1000px;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: radial-gradient(circle at center, #111827 0%, #05070a 100%);
+        }
+
+        /* Sàn phòng thí nghiệm */
+        .floor {
+            position: absolute;
+            bottom: 0; width: 150%; height: 40vh;
+            background: linear-gradient(to bottom, #1e293b, #0f172a);
+            transform: rotateX(60deg);
+            z-index: 0;
+            border-top: 2px solid var(--accent);
+            box-shadow: 0 0 50px rgba(0, 210, 255, 0.2);
+        }
+
+        /* Bình thí nghiệm Erlenmeyer */
+        .flask-container {
+            position: relative;
+            width: 200px;
+            height: 350px;
+            z-index: 10;
+        }
+
+        .flask {
+            position: absolute;
+            bottom: 0; width: 100%; height: 100%;
+            background: var(--glass);
+            clip-path: polygon(30% 0%, 70% 0%, 70% 30%, 100% 100%, 0% 100%);
+            border: 2px solid rgba(255,255,255,0.2);
+            backdrop-filter: blur(5px);
+            overflow: hidden;
+        }
+
+        /* Chất lỏng & Bọt (Sử dụng SVG Filter để tạo hiệu ứng dính) */
+        .liquid-layer {
+            position: absolute;
+            bottom: 0; width: 100%; height: 0%;
+            background: linear-gradient(to top, var(--foam), #fb7185);
+            transition: height 0.5s ease;
+            filter: url(#goo); /* Áp dụng hiệu ứng dính */
+        }
+
+        .foam-particle {
+            position: absolute;
+            background: var(--foam);
+            border-radius: 50%;
+            bottom: 0;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        /* Hơi nước (Canvas) */
+        #steamCanvas {
+            position: absolute;
+            top: -200px; left: -100px;
+            pointer-events: none;
+            z-index: 11;
+        }
+
+        /* Dashboard điều khiển */
+        .ui-panel {
+            position: absolute;
+            right: 40px; top: 40px;
+            width: 300px;
+            background: rgba(15, 23, 42, 0.8);
+            padding: 25px;
+            border-radius: 20px;
+            border: 1px solid var(--accent);
+            backdrop-filter: blur(15px);
+            z-index: 100;
+        }
+
+        .tool {
+            width: 60px; height: 60px;
+            background: var(--glass);
+            border: 1px solid var(--accent);
+            border-radius: 12px;
+            cursor: grab;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 10px 0;
+            transition: 0.3s;
+        }
+
+        .tool:active { cursor: grabbing; scale: 1.1; }
+
+        /* Hiệu ứng rung chuyển */
+        @keyframes shake {
+            0% { transform: translate(1px, 1px); }
+            20% { transform: translate(-3px, 0px); }
+            40% { transform: translate(3px, 2px); }
+            100% { transform: translate(1px, -1px); }
+        }
+
+        .shaking { animation: shake 0.1s infinite; }
+
+        /* Chú thích */
+        .label { font-size: 12px; color: var(--accent); text-transform: uppercase; letter-spacing: 2px; }
+    </style>
+</head>
+<body>
+
+<div class="scene" id="scene">
+    <div class="floor"></div>
+
+    <div class="flask-container" id="mainFlask">
+        <div class="flask">
+            <div class="liquid-layer" id="liquidBase"></div>
+            <div id="foamContainer" style="filter: url(#goo); height: 100%; width: 100%; position: absolute;"></div>
+        </div>
+        <canvas id="steamCanvas" width="400" height="600"></canvas>
+    </div>
+
+    <!-- CÁC DỤNG CỤ -->
+    <div class="ui-panel">
+        <h2 style="margin-top:0">LAB CONTROL</h2>
+        <div class="label">Nguyên liệu</div>
+        <div style="display: flex; gap: 15px;">
+            <div class="tool" id="toolH2O2" title="Kéo vào bình: H2O2">💧</div>
+            <div class="tool" id="toolSoap" title="Kéo vào bình: Xà phòng">🧼</div>
+            <div class="tool" id="toolCat" title="Kéo vào bình: KMnO4">🔮</div>
+        </div>
+        
+        <div id="status" style="margin-top: 20px; font-style: italic; color: #94a3b8;">
+            Kéo các thành phần vào bình để bắt đầu...
+        </div>
+
+        <div style="margin-top: 20px; border-top: 1px solid #334155; padding-top: 15px;">
+            <div class="label">Phản ứng hóa học</div>
+            <p style="font-family: monospace; color: #fbbf24;">2H₂O₂ <small>(xt KMnO₄)</small> → 2H₂O + O₂↑</p>
+            <p style="font-size: 0.85rem; line-height: 1.4;">Phản ứng giải phóng nhiệt (Exothermic) khiến nước bay hơi tạo thành khói trắng.</p>
+        </div>
+        
+        <button onclick="location.reload()" style="width:100%; padding:10px; background:none; border:1px solid #ef4444; color:#ef4444; border-radius:8px; cursor:pointer; margin-top:10px;">LÀM SẠCH PHÒNG LAB</button>
+    </div>
+</div>
+
+<!-- SVG Filter cho hiệu ứng bọt dính -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" style="display:none">
+    <defs>
+        <filter id="goo">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="blur" />
+            <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -10" result="goo" />
+        </filter>
+    </defs>
+</svg>
+
+<script>
+    const foamContainer = document.getElementById('foamContainer');
+    const liquidBase = document.getElementById('liquidBase');
+    const statusText = document.getElementById('status');
+    const scene = document.getElementById('scene');
+    let reactionStarted = false;
+
+    // Logic Kéo Thả đơn giản
+    const tools = document.querySelectorAll('.tool');
+    tools.forEach(tool => {
+        tool.draggable = true;
+        tool.addEventListener('dragend', (e) => {
+            const flaskRect = document.getElementById('mainFlask').getBoundingClientRect();
+            if (e.clientX > flaskRect.left && e.clientX < flaskRect.right) {
+                handleDrop(tool.id);
+            }
+        });
+    });
+
+    let ingredients = { h2o2: false, soap: false };
+
+    function handleDrop(id) {
+        if (id === 'toolH2O2') {
+            ingredients.h2o2 = true;
+            liquidBase.style.height = '15%';
+            statusText.innerText = "Đã thêm Oxy già...";
+        } else if (id === 'toolSoap') {
+            if (!ingredients.h2o2) return alert("Thêm H2O2 trước!");
+            ingredients.soap = true;
+            liquidBase.style.background = 'var(--foam)';
+            statusText.innerText = "Đã thêm xà phòng. Chờ xúc tác...";
+        } else if (id === 'toolCat') {
+            if (ingredients.h2o2 && ingredients.soap) {
+                startElephantReaction();
+            } else {
+                alert("Bạn cần đủ H2O2 và Xà phòng!");
+            }
+        }
+    }
+
+    function createFoamBall() {
+        const ball = document.createElement('div');
+        ball.className = 'foam-particle';
+        const size = Math.random() * 80 + 40;
+        ball.style.width = size + 'px';
+        ball.style.height = size + 'px';
+        ball.style.left = (Math.random() * 40 + 30) + '%';
+        foamContainer.appendChild(ball);
+
+        const duration = Math.random() * 2000 + 3000;
+        const anim = ball.animate([
+            { bottom: '0', transform: 'translateX(-50%) scale(1)' },
+            { bottom: '120%', transform: 'translateX(-50%) scale(1.5)' }
+        ], { duration: duration, easing: 'ease-in' });
+
+        anim.onfinish = () => {
+            ball.style.bottom = '120%';
+            // Tạo hiệu ứng tràn ra ngoài bình
+            ball.animate([
+                { transform: 'scale(1.5) translateY(0)', opacity: 1 },
+                { transform: 'scale(2) translateY(200px)', opacity: 0 }
+            ], { duration: 2000 });
+            setTimeout(() => ball.remove(), 2000);
+        };
+    }
+
+    function startElephantReaction() {
+        if (reactionStarted) return;
+        reactionStarted = true;
+        statusText.innerText = "PHẢN ỨNG ĐANG XẢY RA!!!";
+        scene.classList.add('shaking');
+
+        // Phun trào bọt
+        const interval = setInterval(() => {
+            createFoamBall();
+        }, 80);
+
+        // Khởi tạo hơi nước
+        initSteam();
+
+        setTimeout(() => {
+            clearInterval(interval);
+            scene.classList.remove('shaking');
+            statusText.innerText = "Phản ứng kết thúc. Tỏa nhiệt mạnh!";
+        }, 8000);
+    }
+
+    // CANVAS STEAM SYSTEM
+    const canvas = document.getElementById('steamCanvas');
+    const ctx = canvas.getContext('2d');
+    let particles = [];
+
+    function initSteam() {
+        renderSteam();
+    }
+
+    function renderSteam() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (reactionStarted) {
+            if (particles.length < 50) {
+                particles.push({
+                    x: canvas.width / 2,
+                    y: canvas.height - 100,
+                    size: Math.random() * 20 + 10,
+                    speedY: Math.random() * -3 - 1,
+                    opacity: 1
+                });
+            }
+        }
+
+        particles.forEach((p, i) => {
+            p.y += p.speedY;
+            p.opacity -= 0.01;
+            ctx.fillStyle = `rgba(255, 255, 255, ${p.opacity})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+            if (p.opacity <= 0) particles.splice(i, 1);
+        });
+
+        requestAnimationFrame(renderSteam);
+    }
+</script>
+
+</body>
+</html>
